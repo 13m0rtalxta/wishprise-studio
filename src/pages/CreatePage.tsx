@@ -583,24 +583,26 @@ export function CreatePage() {
                         </div>
                       </div>
 
-                      <div
-                        className={`mx-auto transition-all duration-300 ${
-                          previewDevice === 'mobile' ? 'max-w-[330px]' : previewDevice === 'tablet' ? 'max-w-[460px]' : 'w-full'
-                        }`}
-                      >
-                        <HallmarkCard
-                          receiverName={data.receiverName || 'Sarah'}
-                          senderName={data.senderName || 'Alex'}
-                          message={data.cardMessage}
-                          photoUrlOrBase64={data.cardPhotoBase64}
-                          cardStyle={data.cardStyle}
-                          photoPosition={{ x: data.cardPhotoX, y: data.cardPhotoY }}
-                          onPhotoPositionChange={(p) => {
-                            update('cardPhotoX', p.x)
-                            update('cardPhotoY', p.y)
-                          }}
-                          isEditable
-                        />
+                      <div className="rounded-2xl bg-black/35 border border-white/5 p-3 sm:p-4 max-h-[520px] overflow-y-auto magical-scrollbar">
+                        <div
+                          className={`mx-auto transition-all duration-300 ${
+                            previewDevice === 'mobile' ? 'max-w-[330px]' : previewDevice === 'tablet' ? 'max-w-[460px]' : 'w-full'
+                          }`}
+                        >
+                          <HallmarkCard
+                            receiverName={data.receiverName || 'Sarah'}
+                            senderName={data.senderName || 'Alex'}
+                            message={data.cardMessage}
+                            photoUrlOrBase64={data.cardPhotoBase64}
+                            cardStyle={data.cardStyle}
+                            photoPosition={{ x: data.cardPhotoX, y: data.cardPhotoY }}
+                            onPhotoPositionChange={(p) => {
+                              update('cardPhotoX', p.x)
+                              update('cardPhotoY', p.y)
+                            }}
+                            isEditable
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
