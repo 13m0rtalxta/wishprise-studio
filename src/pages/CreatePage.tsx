@@ -26,6 +26,7 @@ import { BuiltinMusicId, CakeFlavor, CakeStyle, CardStyleId, FlowerType, Surpris
 import { Cake3D } from '../components/three/Cake3D'
 import { FlowerR3F } from '../components/three/FlowerR3F'
 import { HallmarkCard } from '../components/HallmarkCard'
+import { CakeStyleIcon, CakeFlavorIcon } from '../components/CakeIcons'
 import { ReceiverExperience } from '../components/ReceiverExperience'
 import { blobToDataUrl, compressImageFile, createId, encodeSurpriseForUrl, saveSurpriseLocal } from '../utils/storageService'
 
@@ -358,50 +359,64 @@ export function CreatePage() {
                     />
                   </div>
 
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-pink-300">✨ THE STYLE</p>
+                  <div className="space-y-3">
+                    <p className="text-xs font-bold uppercase tracking-[0.22em] text-pink-300">✨ THE STYLE</p>
                     <p className="text-[11px] text-slate-400">Choose the shape of your cake</p>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                      {(Object.keys(CAKE_STYLE_META) as CakeStyle[]).map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => update('cakeStyle', st)}
-                          className={`p-3 rounded-2xl border text-left transition-all relative ${
-                            data.cakeStyle === st
-                              ? 'bg-fuchsia-500/15 border-pink-400 text-white shadow-[0_0_25px_rgba(255,122,205,0.28)]'
-                              : 'bg-slate-950/50 border-white/10 text-slate-300 hover:bg-white/5'
-                          }`}
-                        >
-                          <p className="text-xs font-bold">{CAKE_STYLE_META[st].label}</p>
-                          <p className="text-[10px] text-slate-400 mt-0.5">{CAKE_STYLE_META[st].subtitle}</p>
-                        </button>
-                      ))}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                      {(Object.keys(CAKE_STYLE_META) as CakeStyle[]).map((st) => {
+                        const selected = data.cakeStyle === st
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => update('cakeStyle', st)}
+                            className={`p-3.5 rounded-2xl border text-center transition-all relative flex flex-col items-center gap-2 hover:-translate-y-1 ${
+                              selected
+                                ? 'bg-fuchsia-500/15 border-pink-400 text-white shadow-[0_0_28px_rgba(255,122,205,0.32)]'
+                                : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-pink-400/40'
+                            }`}
+                          >
+                            {selected && (
+                              <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-pink-500 text-white text-[10px] flex items-center justify-center font-bold">
+                                ✓
+                              </span>
+                            )}
+                            <CakeStyleIcon style={st} />
+                            <div>
+                              <p className="text-xs font-bold">{CAKE_STYLE_META[st].label}</p>
+                              <p className="text-[10px] text-slate-400 mt-0.5">{CAKE_STYLE_META[st].subtitle}</p>
+                            </div>
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300">🎂 THE FLAVOR</p>
+                  <div className="space-y-3">
+                    <p className="text-xs font-bold uppercase tracking-[0.22em] text-amber-300">🍓 THE FLAVOR</p>
                     <p className="text-[11px] text-slate-400">Select the base flavor profile</p>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                      {(Object.keys(CAKE_FLAVOR_META) as CakeFlavor[]).map((fl) => (
-                        <button
-                          key={fl}
-                          type="button"
-                          onClick={() => update('cakeFlavor', fl)}
-                          className={`p-3 rounded-2xl border text-left transition-all flex items-center gap-2.5 ${
-                            data.cakeFlavor === fl
-                              ? 'bg-fuchsia-500/15 border-pink-400 text-white shadow-[0_0_25px_rgba(255,122,205,0.28)]'
-                              : 'bg-slate-950/50 border-white/10 text-slate-300 hover:bg-white/5'
-                          }`}
-                        >
-                          <span
-                            className="w-5 h-5 rounded-full shrink-0 border border-white/30"
-                            style={{ backgroundColor: CAKE_FLAVOR_META[fl].baseColor }}
-                          />
-                          <p className="text-xs font-bold truncate">{CAKE_FLAVOR_META[fl].label}</p>
-                        </button>
-                      ))}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                      {(Object.keys(CAKE_FLAVOR_META) as CakeFlavor[]).map((fl) => {
+                        const selected = data.cakeFlavor === fl
+                        return (
+                          <button
+                            key={fl}
+                            type="button"
+                            onClick={() => update('cakeFlavor', fl)}
+                            className={`p-3 rounded-2xl border text-left transition-all relative flex items-center gap-2.5 hover:-translate-y-0.5 ${
+                              selected
+                                ? 'bg-fuchsia-500/15 border-pink-400 text-white shadow-[0_0_28px_rgba(255,122,205,0.32)]'
+                                : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-pink-400/40'
+                            }`}
+                          >
+                            <CakeFlavorIcon flavor={fl} />
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold truncate">{CAKE_FLAVOR_META[fl].label}</p>
+                              <p className="text-[9px] text-slate-400 truncate">{CAKE_FLAVOR_META[fl].subtitle}</p>
+                            </div>
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
                 </div>
@@ -536,7 +551,12 @@ export function CreatePage() {
                                 data.cardStyle === id ? 'border-fuchsia-400 bg-fuchsia-500/15' : 'border-white/10 bg-slate-950/50'
                               }`}
                             >
-                              <span className="w-6 h-6 rounded-full border border-white/25" style={{ background: CARD_THEME_META[id].paperBgStart }} />
+                              <span
+                                className="w-6 h-6 rounded-full border border-white/30 shadow-inner"
+                                style={{
+                                  background: `linear-gradient(135deg, ${CARD_THEME_META[id].scriptGradientStart}, ${CARD_THEME_META[id].standColor})`,
+                                }}
+                              />
                               <span className="text-[10px] font-semibold text-slate-200">{CARD_THEME_META[id].label}</span>
                             </button>
                           ))}
