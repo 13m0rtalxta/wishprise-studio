@@ -140,10 +140,11 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
     if (cutState !== 'idle') return
     setCutState('cutting')
     audioEngine.playPop()
+    setTimeout(() => audioEngine.playPop(), 580)
     setTimeout(() => {
       setCutState('cut')
       fireConfetti()
-    }, 900)
+    }, 1300)
   }
 
   const openBlastDoor = () => {
@@ -336,13 +337,14 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
             {cutState === 'cut' ? 'First Slice Served! 🎉' : 'Time to Cut the Cake!'}
           </h2>
 
-          <div className="h-72 rounded-3xl bg-slate-950/60 border border-white/10 overflow-hidden">
+          <div className="h-80 sm:h-96 rounded-3xl bg-slate-950/60 border border-white/10 overflow-hidden">
             <Cake3D
               flavor={surprise.cakeFlavor}
               style={surprise.cakeStyle}
               candles={surprise.candleCount}
               candlesLit={false}
               isCut={cutState !== 'idle'}
+              cutState={cutState}
               showKnife
               onCut={cutCake}
             />
