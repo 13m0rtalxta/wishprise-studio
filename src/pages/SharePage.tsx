@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Component, ReactNode, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import {
@@ -16,7 +16,21 @@ import {
   Music,
 } from 'lucide-react'
 import { buildShareLink, resolveSurprise } from '../utils/storageService'
+import { DEMO_SURPRISE } from '../constants/cake'
 import { ReceiverExperience } from '../components/ReceiverExperience'
+
+class SafeQrBoundary extends Component<{ fallbackValue: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    if (this.state.failed) {
+      return <QRCodeSVG value={this.props.fallbackValue} size={112} level="L" />
+    }
+    return this.props.children
+  }
+}
 
 export function SharePage() {
   const { id = 'demo' } = useParams()
@@ -25,11 +39,14 @@ export function SharePage() {
   const [showPrompt, setShowPrompt] = useState(() => searchParams.get('fresh') === '1')
   const [showLivePreview, setShowLivePreview] = useState(false)
 
-  const surprise = resolveSurprise(id, searchParams)
-  const recipient = surprise?.receiverName || 'Someone Special'
-  const shareUrl = surprise
-    ? buildShareLink(surprise)
-    : `${window.location.origin}${window.location.pathname}#/view/${id}`
+  const resolved = resolveSurprise(id, searchParams)
+  const isFallback = !resolved
+  const surprise = resolved || { ...DEMO_SURPRISE, id }
+  const recipient = surprise.receiverName || 'Someone Special'
+
+  const baseShortUrl = `${window.location.origin}${window.location.pathname}#/view/${id}`
+  const shareUrl = resolved ? buildShareLink(resolved) : baseShortUrl
+  const qrValue = shareUrl.length <= 1800 ? shareUrl : baseShortUrl
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(shareUrl)
@@ -48,6 +65,15 @@ export function SharePage() {
           <Sparkles className="w-3.5 h-3.5" /> Draft Saved · Ready to Share Free
         </span>
 
+        {isFallback && (
+          <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 px-4 py-2.5 text-xs text-amber-200">
+            This share link was created in another browser or truncated — showing our interactive preview fallback.{' '}
+            <Link to="/create" className="underline font-bold">
+              Create a fresh link →
+            </Link>
+          </div>
+        )}
+
         <h1 className="text-3xl sm:text-4xl font-serif text-white">
           Make{' '}
           <span className="font-hand text-4xl sm:text-5xl text-gradient-wishprise font-bold">{recipient}</span>
@@ -57,16 +83,14 @@ export function SharePage() {
           You&apos;ve crafted a one-of-a-kind 3D surprise. Copy your private link below and share it instantly on WhatsApp — 100% free forever.
         </p>
 
-        {/* Theater Marquee Lightboard Frame (matches video t=99s) */}
+        {/* Theater Marquee Lightboard Frame */}
         <button
           type="button"
           onClick={() => setShowLivePreview(true)}
           className="w-full max-w-md mx-auto block rounded-3xl p-3 bg-gradient-to-br from-rose-500/30 via-amber-400/20 to-fuchsia-500/30 border-2 border-amber-300/40 shadow-[0_0_40px_rgba(244,63,94,0.22)] hover:scale-[1.01] transition-transform"
         >
           <div className="rounded-2xl bg-[#090612] border border-dashed border-amber-300/50 py-8 px-4 space-y-2 relative overflow-hidden">
-            <p className="text-[10px] uppercase tracking-[0.25em] font-bold text-magical-300">
-              SPECIAL BIRTHDAY SURPRISE
-            </p>
+            <p className="text-[10px] uppercase tracking-[0.25em] font-bold text-magical-300">SPECIAL BIRTHDAY SURPRISE</p>
             <p className="font-hand text-4xl sm:text-5xl text-white font-bold">{recipient}!</p>
             <p className="text-[11px] text-slate-400">Tap here to preview what they will experience</p>
           </div>
@@ -93,7 +117,8 @@ export function SharePage() {
             </span>
             <div>
               <p className="text-xs font-bold text-white">
-                Preview 3D Experience <span className="ml-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">Free Test</span>
+                Preview 3D Experience{' '}
+                <span className="ml-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">Free Test</span>
               </p>
               <p className="text-[11px] text-slate-400">See candles, wheel &amp; music exactly as they&apos;ll see it</p>
             </div>
@@ -101,7 +126,7 @@ export function SharePage() {
           <span className="text-slate-400">›</span>
         </button>
 
-        {/* Free Instant Link Card (Replaces ₹49 Paywall!) */}
+        {/* Free Instant Link Card */}
         <div className="rounded-3xl bg-slate-950/70 border border-white/10 p-5 sm:p-6 space-y-5 text-left">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-magical-300">✨ UNLOCKED PRIVATE LINK</span>
@@ -127,7 +152,9 @@ export function SharePage() {
 
           <div className="flex flex-col sm:flex-row items-center gap-4">
             <div className="p-3 rounded-2xl bg-white shrink-0">
-              <QRCodeSVG value={shareUrl} size={112} level="M" />
+              <SafeQrBoundary fallbackValue={baseShortUrl}>
+                <QRCodeSVG value={qrValue} size={112} level="L" />
+              </SafeQrBoundary>
             </div>
             <div className="flex-1 w-full space-y-3">
               <div className="flex items-center gap-2 rounded-xl bg-slate-900 border border-white/15 p-1.5 pl-3">
@@ -196,7 +223,7 @@ export function SharePage() {
         </Link>
       </div>
 
-      {/* Preview Prompt Modal (from video t=100s) */}
+      {/* Preview Prompt Modal */}
       {showPrompt && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-4 relative animate-fade-in">
@@ -230,7 +257,7 @@ export function SharePage() {
       )}
 
       {/* Fullscreen Preview */}
-      {showLivePreview && surprise && (
+      {showLivePreview && (
         <div className="fixed inset-0 z-[100] bg-slate-950 flex flex-col">
           <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-white/10 bg-slate-950/90">
             <span className="text-xs font-bold uppercase tracking-widest text-rose-300">3D Surprise Preview</span>

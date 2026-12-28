@@ -36,18 +36,25 @@ export function getSurpriseLocal(id: string): SurpriseData | null {
 }
 
 /**
- * Encodes a SurpriseData object into a compact URL-safe string so links work
- * across ANY browser/device with zero paid server or expiry.
+ * Encodes a SurpriseData object into a compact URL-safe string (always <= ~1600 chars)
+ * so links work reliably across browsers, WhatsApp, and QR codes without overflowing.
+ * Full-resolution photos and voice notes stay in localStorage for the local browser.
  */
 export function encodeSurpriseForUrl(data: SurpriseData): string {
-  // Keep URL compact: omit oversized >25KB base64 media from URL query if present (still saved locally)
-  const portable: SurpriseData = {
+  const basePortable: SurpriseData = {
     ...data,
-    cardPhotoBase64: data.cardPhotoBase64 && data.cardPhotoBase64.length < 40000 ? data.cardPhotoBase64 : '',
-    voiceMessageUrl: data.voiceMessageUrl && data.voiceMessageUrl.startsWith('data:') && data.voiceMessageUrl.length < 45000 ? data.voiceMessageUrl : '',
-    songUrl: data.songUrl && data.songUrl.startsWith('data:') && data.songUrl.length < 45000 ? data.songUrl : '',
+    cardPhotoBase64: '',
+    voiceMessageUrl: '',
+    songUrl: '',
   }
-  return LZString.compressToEncodedURIComponent(JSON.stringify(portable))
+  if (data.cardPhotoBase64 && data.cardPhotoBase64.startsWith('data:image/')) {
+    const withPhoto: SurpriseData = { ...basePortable, cardPhotoBase64: data.cardPhotoBase64 }
+    const encodedWithPhoto = LZString.compressToEncodedURIComponent(JSON.stringify(withPhoto))
+    if (encodedWithPhoto.length <= 1500) {
+      return encodedWithPhoto
+    }
+  }
+  return LZString.compressToEncodedURIComponent(JSON.stringify(basePortable))
 }
 
 export function decodeSurpriseFromUrl(encoded: string): SurpriseData | null {
