@@ -1,4 +1,4 @@
-import { Component, ReactNode, useState } from 'react'
+import { Component, ReactNode, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import {
@@ -6,6 +6,8 @@ import {
   Copy,
   Eye,
   ExternalLink,
+  Link2,
+  Loader2,
   Share2,
   Sparkles,
   Wand2,
@@ -15,7 +17,13 @@ import {
   Mail,
   Music,
 } from 'lucide-react'
-import { buildShareLink, resolveSurprise } from '../utils/storageService'
+import {
+  LIVE_PUBLIC_ORIGIN,
+  buildShareLink,
+  isLocalhostOrigin,
+  resolveSurprise,
+  shortenShareUrl,
+} from '../utils/storageService'
 import { DEMO_SURPRISE } from '../constants/cake'
 import { ReceiverExperience } from '../components/ReceiverExperience'
 
@@ -45,17 +53,47 @@ export function SharePage() {
   const recipient = surprise.receiverName || 'Someone Special'
 
   const baseShortUrl = `${window.location.origin}${window.location.pathname}#/view/${id}`
-  const shareUrl = resolved ? buildShareLink(resolved) : baseShortUrl
-  const qrValue = shareUrl.length <= 1800 ? shareUrl : baseShortUrl
+  const compactShareUrl = resolved ? buildShareLink(resolved) : baseShortUrl
+  const onLocalhost = isLocalhostOrigin(compactShareUrl)
+  const shortenTarget = onLocalhost
+    ? resolved
+      ? buildShareLink(resolved, LIVE_PUBLIC_ORIGIN)
+      : `${LIVE_PUBLIC_ORIGIN}#/view/${id}`
+    : compactShareUrl
+
+  const [shortUrl, setShortUrl] = useState<string | null>(null)
+  const [shortening, setShortening] = useState<boolean>(true)
+  const [useFullLink, setUseFullLink] = useState<boolean>(false)
+
+  useEffect(() => {
+    let cancelled = false
+    setShortening(true)
+    shortenShareUrl(shortenTarget)
+      .then((res) => {
+        if (!cancelled) {
+          setShortUrl(res)
+          setShortening(false)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setShortening(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [shortenTarget])
+
+  const activeShareUrl = !useFullLink && shortUrl ? shortUrl : compactShareUrl
+  const qrValue = activeShareUrl.length <= 1800 ? activeShareUrl : baseShortUrl
 
   const copyLink = async () => {
-    await navigator.clipboard.writeText(shareUrl)
+    await navigator.clipboard.writeText(activeShareUrl)
     setCopied(true)
     setTimeout(() => setCopied(false), 2200)
   }
 
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
-    `🎂 Hey ${recipient}! I made an interactive 3D birthday surprise just for you (turn your sound on ✨): ${shareUrl}`
+    `🎂 Hey ${recipient}! I made an interactive 3D birthday surprise just for you (turn your sound on ✨): ${activeShareUrl}`
   )}`
 
   return (
@@ -157,12 +195,44 @@ export function SharePage() {
               </SafeQrBoundary>
             </div>
             <div className="flex-1 w-full space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                  {shortening ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-magical-300" />
+                      <span className="text-slate-300">Creating short URL...</span>
+                    </>
+                  ) : shortUrl ? (
+                    <>
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Short URL Ready ({shortUrl.length} chars)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-3.5 h-3.5 text-amber-300" />
+                      <span className="text-slate-300">Compact Direct Link ({compactShareUrl.length} chars)</span>
+                    </>
+                  )}
+                </span>
+
+                {shortUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setUseFullLink((v) => !v)}
+                    className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/15 text-slate-200 transition-colors"
+                  >
+                    {useFullLink ? 'Use Short Link' : 'Show Direct Link'}
+                  </button>
+                )}
+              </div>
+
               <div className="flex items-center gap-2 rounded-xl bg-slate-900 border border-white/15 p-1.5 pl-3">
                 <input
                   type="text"
                   readOnly
-                  value={shareUrl}
-                  className="flex-1 bg-transparent text-[11px] font-mono text-slate-300 outline-none truncate"
+                  value={activeShareUrl}
+                  aria-label="Shareable surprise URL"
+                  className="flex-1 bg-transparent text-xs font-mono text-white outline-none truncate"
                 />
                 <button
                   type="button"

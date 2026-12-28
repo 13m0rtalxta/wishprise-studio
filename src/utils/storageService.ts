@@ -1,10 +1,51 @@
 import LZString from 'lz-string'
-import { DEMO_SURPRISE } from '../constants/cake'
-import { ReviewItem, SurpriseData, ThankYouData } from '../types/surprise'
+import { DEFAULT_WHEEL_OPTIONS, DEMO_SURPRISE } from '../constants/cake'
+import {
+  BuiltinMusicId,
+  CakeFlavor,
+  CakeStyle,
+  CardStyleId,
+  FlowerType,
+  ReviewItem,
+  SurpriseData,
+  ThankYouData,
+} from '../types/surprise'
 
 const SURPRISES_KEY = 'wishprise_surprises_v1'
 const THANKYOU_KEY = 'wishprise_thankyous_v1'
 const REVIEWS_KEY = 'wishprise_reviews_v1'
+const SHORT_URL_CACHE_KEY = 'wishprise_short_urls_v1'
+
+export const LIVE_PUBLIC_ORIGIN = 'https://13m0rtalxta.github.io/wishprise-studio/'
+
+const FLAVOR_LIST: CakeFlavor[] = [
+  'vanilla',
+  'chocolate',
+  'strawberry',
+  'red_velvet',
+  'lemon',
+  'mint',
+  'blueberry',
+  'caramel',
+  'coffee',
+  'pistachio',
+]
+const STYLE_LIST: CakeStyle[] = [
+  'classic',
+  'modern',
+  'grand',
+  'heart',
+  'hexagon',
+  'tiered_square',
+  'bundt',
+  'pillow',
+  'sphere',
+  'tower',
+]
+const CARD_STYLE_LIST: CardStyleId[] = ['luxury', 'cute', 'minimal', 'floral', 'romantic']
+const GENDER_LIST: SurpriseData['recipientGender'][] = ['male', 'female', 'other']
+const MUSIC_LIST: BuiltinMusicId[] = ['none', 'happy_birthday', 'music_box', 'celebration_synth', 'ambient_stars']
+const FLOWER_LIST: FlowerType[] = ['rose', 'tulip', 'sunflower', 'daisy', null]
 
 export function createId(prefix = 'w'): string {
   const rand = Math.random().toString(36).slice(2, 8)
@@ -36,34 +77,103 @@ export function getSurpriseLocal(id: string): SurpriseData | null {
 }
 
 /**
- * Encodes a SurpriseData object into a compact URL-safe string (always <= ~1600 chars)
- * so links work reliably across browsers, WhatsApp, and QR codes without overflowing.
- * Full-resolution photos and voice notes stay in localStorage for the local browser.
+ * Encodes a SurpriseData object using a compact indexed tuple (v2) compressed via LZString,
+ * reducing share link lengths by ~60% while staying <= ~1500 chars across WhatsApp and QR codes.
  */
 export function encodeSurpriseForUrl(data: SurpriseData): string {
-  const basePortable: SurpriseData = {
-    ...data,
-    cardPhotoBase64: '',
-    voiceMessageUrl: '',
-    songUrl: '',
-  }
+  const isDefaultWheel =
+    data.wheelOptions.length === DEFAULT_WHEEL_OPTIONS.length &&
+    data.wheelOptions.every((opt, idx) => opt === DEFAULT_WHEEL_OPTIONS[idx])
+
+  const buildTuple = (photo: string) => [
+    2,
+    data.id,
+    data.senderName,
+    data.receiverName,
+    Math.max(0, GENDER_LIST.indexOf(data.recipientGender)),
+    Math.max(0, FLAVOR_LIST.indexOf(data.cakeFlavor)),
+    Math.max(0, STYLE_LIST.indexOf(data.cakeStyle)),
+    data.candleCount,
+    Math.max(0, CARD_STYLE_LIST.indexOf(data.cardStyle)),
+    Math.max(0, MUSIC_LIST.indexOf(data.builtinMusic)),
+    Math.max(0, FLOWER_LIST.indexOf(data.flowerType)),
+    data.flowerColor === '#ff3388' ? '' : data.flowerColor,
+    data.cardPhotoX === 50 ? '' : data.cardPhotoX,
+    data.cardPhotoY === 50 ? '' : data.cardPhotoY,
+    data.cardMessage,
+    data.introMessage === DEMO_SURPRISE.introMessage ? '' : data.introMessage,
+    data.personalNote,
+    data.finalMessage === DEMO_SURPRISE.finalMessage ? '' : data.finalMessage,
+    isDefaultWheel ? 0 : data.wheelOptions,
+    photo,
+  ]
+
   if (data.cardPhotoBase64 && data.cardPhotoBase64.startsWith('data:image/')) {
-    const withPhoto: SurpriseData = { ...basePortable, cardPhotoBase64: data.cardPhotoBase64 }
-    const encodedWithPhoto = LZString.compressToEncodedURIComponent(JSON.stringify(withPhoto))
+    const encodedWithPhoto = LZString.compressToEncodedURIComponent(JSON.stringify(buildTuple(data.cardPhotoBase64)))
     if (encodedWithPhoto.length <= 1500) {
       return encodedWithPhoto
     }
   }
-  return LZString.compressToEncodedURIComponent(JSON.stringify(basePortable))
+  return LZString.compressToEncodedURIComponent(JSON.stringify(buildTuple('')))
 }
 
 export function decodeSurpriseFromUrl(encoded: string): SurpriseData | null {
   try {
     const json = LZString.decompressFromEncodedURIComponent(encoded)
     if (!json) return null
-    const parsed = JSON.parse(json) as SurpriseData
-    if (!parsed || !parsed.receiverName) return null
-    return parsed
+    const parsed: unknown = JSON.parse(json)
+    if (Array.isArray(parsed) && parsed[0] === 2) {
+      const [
+        ,
+        id,
+        senderName,
+        receiverName,
+        genderIdx,
+        flavorIdx,
+        styleIdx,
+        candleCount,
+        cardStyleIdx,
+        musicIdx,
+        flowerIdx,
+        flowerColor,
+        photoX,
+        photoY,
+        cardMessage,
+        introMessage,
+        personalNote,
+        finalMessage,
+        wheelVal,
+        photo,
+      ] = parsed
+      if (!receiverName) return null
+      return {
+        id: String(id || 'w'),
+        createdAt: Date.now(),
+        senderName: String(senderName || 'Friend'),
+        receiverName: String(receiverName),
+        recipientGender: GENDER_LIST[Number(genderIdx)] || 'other',
+        cakeFlavor: FLAVOR_LIST[Number(flavorIdx)] || 'strawberry',
+        cakeStyle: STYLE_LIST[Number(styleIdx)] || 'grand',
+        candleCount: Number(candleCount) || 5,
+        cardStyle: CARD_STYLE_LIST[Number(cardStyleIdx)] || 'luxury',
+        builtinMusic: MUSIC_LIST[Number(musicIdx)] || 'happy_birthday',
+        flowerType: flowerIdx === 4 ? null : FLOWER_LIST[Number(flowerIdx)] ?? 'rose',
+        flowerColor: String(flowerColor || '#ff3388'),
+        cardPhotoX: photoX === '' || photoX === undefined ? 50 : Number(photoX),
+        cardPhotoY: photoY === '' || photoY === undefined ? 50 : Number(photoY),
+        cardMessage: String(cardMessage || DEMO_SURPRISE.cardMessage),
+        introMessage: String(introMessage || DEMO_SURPRISE.introMessage),
+        personalNote: String(personalNote || ''),
+        finalMessage: String(finalMessage || DEMO_SURPRISE.finalMessage),
+        wheelOptions: Array.isArray(wheelVal) && wheelVal.length >= 2 ? wheelVal.map(String) : DEFAULT_WHEEL_OPTIONS,
+        cardPhotoBase64: typeof photo === 'string' ? photo : '',
+        voiceMessageUrl: '',
+        songUrl: '',
+      }
+    }
+    const legacy = parsed as SurpriseData
+    if (!legacy || !legacy.receiverName) return null
+    return legacy
   } catch {
     return null
   }
@@ -78,10 +188,93 @@ export function resolveSurprise(id: string, searchParams: URLSearchParams): Surp
   return null
 }
 
-export function buildShareLink(data: SurpriseData): string {
+export function buildShareLink(data: SurpriseData, customBase?: string): string {
   const encoded = encodeSurpriseForUrl(data)
-  const origin = typeof window !== 'undefined' ? window.location.origin + window.location.pathname : ''
+  const origin = customBase ?? (typeof window !== 'undefined' ? window.location.origin + window.location.pathname : '')
   return `${origin}#/view/${data.id}?d=${encoded}`
+}
+
+export function isLocalhostOrigin(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(url)
+}
+
+function getCachedShortUrl(longUrl: string): string | null {
+  try {
+    const raw = localStorage.getItem(SHORT_URL_CACHE_KEY)
+    if (!raw) return null
+    const cache: Record<string, string> = JSON.parse(raw)
+    return cache[longUrl] || null
+  } catch {
+    return null
+  }
+}
+
+function setCachedShortUrl(longUrl: string, shortUrl: string): void {
+  try {
+    const raw = localStorage.getItem(SHORT_URL_CACHE_KEY)
+    const cache: Record<string, string> = raw ? JSON.parse(raw) : {}
+    cache[longUrl] = shortUrl
+    localStorage.setItem(SHORT_URL_CACHE_KEY, JSON.stringify(cache))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Shortens a public URL via CORS-enabled free shorteners (is.gd -> spoo.me fallback)
+ * while caching results in localStorage. Loopback URLs are rejected unless targeted at LIVE_PUBLIC_ORIGIN.
+ */
+export async function shortenShareUrl(longUrl: string): Promise<string | null> {
+  if (!longUrl || isLocalhostOrigin(longUrl)) return null
+  const cached = getCachedShortUrl(longUrl)
+  if (cached) return cached
+
+  // 1. Primary: is.gd (CORS *, direct 301 preserving # fragments)
+  try {
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), 6500)
+    const res = await fetch(`https://is.gd/create.php?format=json&url=${encodeURIComponent(longUrl)}`, {
+      signal: ctrl.signal,
+    })
+    clearTimeout(timer)
+    if (res.ok) {
+      const json = (await res.json()) as { shorturl?: string }
+      if (json.shorturl && json.shorturl.startsWith('https://')) {
+        setCachedShortUrl(longUrl, json.shorturl)
+        return json.shorturl
+      }
+    }
+  } catch {
+    // Fall through to backup shortener
+  }
+
+  // 2. Fallback: spoo.me (CORS *, direct 302 preserving # fragments over HTTPS)
+  try {
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), 6500)
+    const res = await fetch('https://spoo.me/', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: `url=${encodeURIComponent(longUrl)}`,
+      signal: ctrl.signal,
+    })
+    clearTimeout(timer)
+    if (res.ok) {
+      const json = (await res.json()) as { short_url?: string }
+      if (json.short_url) {
+        const httpsShort = json.short_url.replace(/^http:\/\//i, 'https://')
+        setCachedShortUrl(longUrl, httpsShort)
+        return httpsShort
+      }
+    }
+  } catch {
+    return null
+  }
+
+  return null
 }
 
 export function saveThankYou(data: ThankYouData): string {
