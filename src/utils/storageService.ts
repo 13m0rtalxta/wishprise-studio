@@ -335,20 +335,41 @@ export function decodeSurpriseFromUrl(encoded: string, photoToken?: string | nul
   }
 }
 
+const HOSTED_SURPRISE_ASSETS: Record<string, Partial<SurpriseData>> = {
+  wt8e9rltlpt: {
+    cardPhotoBase64: './uploads/tamil-selvi-card.jpg',
+    songUrl: './uploads/vaadiyae-tamil-selvi.m4a',
+  },
+}
+
+function withHostedAssets(id: string, data: SurpriseData): SurpriseData {
+  const hosted = HOSTED_SURPRISE_ASSETS[id]
+  if (!hosted) return data
+  return {
+    ...data,
+    cardPhotoBase64: data.cardPhotoBase64 || hosted.cardPhotoBase64 || '',
+    songUrl: data.songUrl || hosted.songUrl || '',
+    voiceMessageUrl: data.voiceMessageUrl || hosted.voiceMessageUrl || '',
+  }
+}
+
 export function resolveSurprise(id: string, searchParams: URLSearchParams): SurpriseData | null {
   const local = getSurpriseLocal(id)
   const encoded = searchParams.get('d')
   const photoToken = searchParams.get('p')
   const photoFromUrl = decodePhotoFromUrl(photoToken)
   if (local) {
-    return {
+    return withHostedAssets(id, {
       ...local,
       cardPhotoBase64: local.cardPhotoBase64 || photoFromUrl,
-    }
+    })
   }
-  if (encoded) return decodeSurpriseFromUrl(encoded, photoToken)
+  if (encoded) {
+    const decoded = decodeSurpriseFromUrl(encoded, photoToken)
+    return decoded ? withHostedAssets(id, decoded) : null
+  }
   if (photoFromUrl) {
-    return { ...DEMO_SURPRISE, id, cardPhotoBase64: photoFromUrl }
+    return withHostedAssets(id, { ...DEMO_SURPRISE, id, cardPhotoBase64: photoFromUrl })
   }
   if (id === 'demo' || id === 'demo-123') return DEMO_SURPRISE
   return null
