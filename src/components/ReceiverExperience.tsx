@@ -8,7 +8,6 @@ import {
   VolumeX,
   Sparkles,
   Heart,
-  RotateCw,
   Scissors,
   DoorOpen,
   Wand2,
@@ -19,9 +18,8 @@ import { Cake3D } from './three/Cake3D'
 import { FlowerR3F } from './three/FlowerR3F'
 import { ArcheryBow3D } from './three/ArcheryBow3D'
 import { HallmarkCard } from './HallmarkCard'
+import { WishWheel } from './WishWheel'
 import { audioEngine } from '../utils/audioEngine'
-
-const WHEEL_COLORS = ['#ec4899', '#8b5cf6', '#38bdf8', '#f59e0b', '#10b981', '#f43f5e']
 
 export function ReceiverExperience({ surprise, isPreview = false }: { surprise: SurpriseData; isPreview?: boolean }) {
   const [stage, setStage] = useState<ReceiverStage>('LANDING')
@@ -30,11 +28,6 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
   // Bow state
   const [bowTension, setBowTension] = useState(0)
   const [arrowShot, setArrowShot] = useState(false)
-
-  // Wheel state
-  const [wheelRot, setWheelRot] = useState(0)
-  const [spinning, setSpinning] = useState(false)
-  const [wheelResult, setWheelResult] = useState<string | null>(null)
 
   // Candles state
   const [candlesLit, setCandlesLit] = useState(true)
@@ -107,26 +100,6 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
     }
   }
 
-  // Handle Wish Wheel Spin
-  const spinWheel = () => {
-    if (spinning) return
-    setSpinning(true)
-    setWheelResult(null)
-    const opts = surprise.wheelOptions.length ? surprise.wheelOptions : ['Make a magical wish ✨']
-    const slice = 360 / opts.length
-    const winnerIdx = Math.floor(Math.random() * opts.length)
-    const extraSpins = 360 * 5
-    const targetDeg = extraSpins + (360 - winnerIdx * slice - slice / 2)
-    setWheelRot((prev) => prev + targetDeg)
-    audioEngine.startWheelSpin(3500)
-    setTimeout(() => {
-      audioEngine.stopWheelSpin()
-      setSpinning(false)
-      setWheelResult(opts[winnerIdx])
-      fireConfetti()
-    }, 3600)
-  }
-
   // Handle Blow Out Candles (Mic + Tap)
   const extinguishCandles = () => {
     if (!candlesLit) return
@@ -185,7 +158,6 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
   }
 
   const options = surprise.wheelOptions.length >= 2 ? surprise.wheelOptions : ['Love ❤️', 'Joy ✨', 'Magic 🎂', 'Dreams 🌟', 'Peace 🕊️', 'Success 🚀']
-  const sliceDeg = 360 / options.length
 
   return (
     <div className="relative min-h-[calc(100vh-4rem)] pt-20 pb-16 px-4 flex flex-col items-center justify-center">
@@ -302,79 +274,11 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
             <h2 className="text-2xl sm:text-3xl font-serif text-white mt-1">Your Birthday Wish Fortune</h2>
           </div>
 
-          <div className="relative w-64 h-64 sm:w-72 sm:h-72 mx-auto">
-            {/* Pointer */}
-            <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[10px] border-r-[10px] border-t-[18px] border-l-transparent border-r-transparent border-t-amber-300 drop-shadow-lg" />
-            <svg
-              viewBox="0 0 200 200"
-              className="w-full h-full drop-shadow-[0_0_30px_rgba(217,70,239,0.35)]"
-              style={{
-                transform: `rotate(${wheelRot}deg)`,
-                transition: 'transform 3.5s cubic-bezier(0.15, 0.85, 0.25, 1)',
-              }}
-            >
-              {options.map((label, i) => {
-                const startA = (i * sliceDeg - 90) * (Math.PI / 180)
-                const endA = ((i + 1) * sliceDeg - 90) * (Math.PI / 180)
-                const x1 = 100 + 95 * Math.cos(startA)
-                const y1 = 100 + 95 * Math.sin(startA)
-                const x2 = 100 + 95 * Math.cos(endA)
-                const y2 = 100 + 95 * Math.sin(endA)
-                const large = sliceDeg > 180 ? 1 : 0
-                const midDeg = i * sliceDeg + sliceDeg / 2
-                return (
-                  <g key={i}>
-                    <path
-                      d={`M100,100 L${x1},${y1} A95,95 0 ${large},1 ${x2},${y2} Z`}
-                      fill={WHEEL_COLORS[i % WHEEL_COLORS.length]}
-                      stroke="#0f172a"
-                      strokeWidth="1.5"
-                    />
-                    <text
-                      x="100"
-                      y="38"
-                      fill="#ffffff"
-                      fontSize="6.5"
-                      fontWeight="bold"
-                      textAnchor="middle"
-                      transform={`rotate(${midDeg} 100 100)`}
-                    >
-                      {label.slice(0, 18)}
-                    </text>
-                  </g>
-                )
-              })}
-              <circle cx="100" cy="100" r="16" fill="#0f172a" stroke="#fbbf24" strokeWidth="3" />
-            </svg>
-          </div>
-
-          {wheelResult && (
-            <div className="rounded-2xl bg-amber-500/15 border border-amber-400/35 p-4 text-sm sm:text-base font-serif italic text-amber-100 animate-fade-in">
-              ✨ “{wheelResult}”
-            </div>
-          )}
-
-          <div className="flex flex-wrap justify-center gap-3">
-            <button
-              type="button"
-              onClick={spinWheel}
-              disabled={spinning}
-              className="px-7 py-3 rounded-full bg-gradient-to-r from-amber-500 to-fuchsia-600 text-white font-bold text-sm shadow-lg flex items-center gap-2 disabled:opacity-60"
-            >
-              <RotateCw className={`w-4 h-4 ${spinning ? 'animate-spin' : ''}`} />
-              <span>{spinning ? 'Spinning...' : wheelResult ? 'Spin Again' : 'Spin the Wheel!'}</span>
-            </button>
-
-            {wheelResult && (
-              <button
-                type="button"
-                onClick={() => setStage('CANDLES')}
-                className="px-7 py-3 rounded-full bg-white text-slate-950 font-bold text-sm hover:bg-slate-200"
-              >
-                Bring Out the Cake 🎂 →
-              </button>
-            )}
-          </div>
+          <WishWheel
+            options={options}
+            onWin={() => fireConfetti()}
+            onNext={() => setStage('CANDLES')}
+          />
         </div>
       )}
 
