@@ -1,11 +1,26 @@
+import { useEffect, useState } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { ReceiverExperience } from '../components/ReceiverExperience'
-import { resolveSurprise } from '../utils/storageService'
+import { hydrateSurpriseMedia, resolveSurprise } from '../utils/storageService'
 
 export function ReceiverPage() {
   const { id = 'demo' } = useParams()
   const [searchParams] = useSearchParams()
-  const surprise = resolveSurprise(id, searchParams)
+  const baseSurprise = resolveSurprise(id, searchParams)
+  const [surprise, setSurprise] = useState(baseSurprise)
+
+  useEffect(() => {
+    setSurprise(baseSurprise)
+    if (!baseSurprise) return
+    let cancelled = false
+    hydrateSurpriseMedia(baseSurprise).then((full) => {
+      if (!cancelled) setSurprise(full)
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, searchParams.toString()])
 
   if (!surprise) {
     return (

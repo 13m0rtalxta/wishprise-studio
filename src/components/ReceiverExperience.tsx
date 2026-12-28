@@ -44,6 +44,8 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
   const [noteRevealed, setNoteRevealed] = useState(false)
 
   const songAudioRef = useRef<HTMLAudioElement | null>(null)
+  const songSrcRef = useRef<string>('')
+  const [songNeedsTap, setSongNeedsTap] = useState(false)
 
   useEffect(() => {
     return () => {
@@ -51,18 +53,49 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
       if (blowRafRef.current) cancelAnimationFrame(blowRafRef.current)
       if (songAudioRef.current) {
         songAudioRef.current.pause()
+        songAudioRef.current = null
       }
     }
   }, [])
 
+  // Keep custom song Audio instance in sync when surprise.songUrl changes (e.g. IndexedDB hydration)
+  useEffect(() => {
+    if (songSrcRef.current === surprise.songUrl) return
+    if (songAudioRef.current) {
+      songAudioRef.current.pause()
+      songAudioRef.current = null
+    }
+    songSrcRef.current = surprise.songUrl
+    setSongNeedsTap(false)
+
+    if (surprise.songUrl && stage !== 'LANDING' && !muted) {
+      audioEngine.stopBuiltinMusic()
+      const audio = new Audio(surprise.songUrl)
+      audio.loop = true
+      audio.volume = 0.85
+      songAudioRef.current = audio
+      audio.play().catch(() => setSongNeedsTap(true))
+    }
+  }, [surprise.songUrl, stage, muted])
+
   const startMusicIfEnabled = () => {
     if (muted) return
     if (surprise.songUrl) {
-      if (!songAudioRef.current) {
-        songAudioRef.current = new Audio(surprise.songUrl)
-        songAudioRef.current.loop = true
+      audioEngine.stopBuiltinMusic()
+      if (!songAudioRef.current || songSrcRef.current !== surprise.songUrl) {
+        songAudioRef.current?.pause()
+        const audio = new Audio(surprise.songUrl)
+        audio.loop = true
+        audio.volume = 0.85
+        songAudioRef.current = audio
+        songSrcRef.current = surprise.songUrl
       }
-      songAudioRef.current.play().catch(() => {})
+      songAudioRef.current
+        .play()
+        .then(() => setSongNeedsTap(false))
+        .catch(() => {
+          setSongNeedsTap(true)
+        })
     } else if (surprise.builtinMusic && surprise.builtinMusic !== 'none') {
       audioEngine.startBuiltinMusic(surprise.builtinMusic)
     }
@@ -164,14 +197,25 @@ export function ReceiverExperience({ surprise, isPreview = false }: { surprise: 
     <div className="relative min-h-[calc(100vh-4rem)] pt-20 pb-16 px-4 flex flex-col items-center justify-center">
       {/* Sound Toggle */}
       {stage !== 'LANDING' && (
-        <button
-          type="button"
-          onClick={toggleMute}
-          className="fixed top-20 right-4 z-40 p-3 rounded-full bg-slate-900/80 border border-white/15 text-white hover:bg-white/15 backdrop-blur"
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-        >
-          {muted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4 text-amber-300" />}
-        </button>
+        <div className="fixed top-20 right-4 z-40 flex items-center gap-2">
+          {songNeedsTap && !muted && surprise.songUrl && (
+            <button
+              type="button"
+              onClick={startMusicIfEnabled}
+              className="px-3.5 py-2 rounded-full bg-fuchsia-600/90 hover:bg-fuchsia-500 text-white text-xs font-bold shadow-glow animate-pulse backdrop-blur"
+            >
+              🎵 Tap to Play Custom Song
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="p-3 rounded-full bg-slate-900/80 border border-white/15 text-white hover:bg-white/15 backdrop-blur"
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          >
+            {muted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4 text-amber-300" />}
+          </button>
+        </div>
       )}
 
       {/* STAGE 1: LANDING */}

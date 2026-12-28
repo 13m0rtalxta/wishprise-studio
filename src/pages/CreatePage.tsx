@@ -28,7 +28,14 @@ import { FlowerR3F } from '../components/three/FlowerR3F'
 import { HallmarkCard } from '../components/HallmarkCard'
 import { CakeStyleIcon, CakeFlavorIcon } from '../components/CakeIcons'
 import { ReceiverExperience } from '../components/ReceiverExperience'
-import { blobToDataUrl, compressImageFile, createId, encodeSurpriseForUrl, saveSurpriseLocal } from '../utils/storageService'
+import {
+  blobToDataUrl,
+  buildShareQuery,
+  compressImageFile,
+  createId,
+  fitImageDataUrlForUrl,
+  saveSurpriseLocal,
+} from '../utils/storageService'
 
 const BUILTIN_TRACKS: { id: BuiltinMusicId; label: string; desc: string }[] = [
   { id: 'happy_birthday', label: '🎂 Classic Happy Birthday', desc: 'Warm synth chimes melody' },
@@ -201,23 +208,27 @@ export function CreatePage() {
     setRecording(false)
   }
 
-  const handlePublishFree = () => {
+  const handlePublishFree = async () => {
     if (!data.receiverName.trim()) {
       setError('Please enter their name first.')
       return
     }
     setBaking(true)
+    const id = data.id || createId('w')
     const finalSurprise: SurpriseData = {
       ...data,
-      id: data.id || createId('w'),
+      id,
       createdAt: Date.now(),
       senderName: data.senderName.trim() || 'Someone Special',
       receiverName: data.receiverName.trim(),
     }
     saveSurpriseLocal(finalSurprise)
-    const encoded = encodeSurpriseForUrl(finalSurprise)
+    const urlPhoto = finalSurprise.cardPhotoBase64
+      ? await fitImageDataUrlForUrl(finalSurprise.cardPhotoBase64, 2750)
+      : ''
+    const query = buildShareQuery({ ...finalSurprise, cardPhotoBase64: urlPhoto })
     setTimeout(() => {
-      navigate(`/share/${finalSurprise.id}?d=${encoded}&fresh=1`)
+      navigate(`/share/${finalSurprise.id}?${query}&fresh=1`)
     }, 850)
   }
 
@@ -736,12 +747,42 @@ export function CreatePage() {
                           </button>
                         ))}
                       </div>
-                      <div className="rounded-2xl border border-dashed border-white/15 p-4 text-center">
-                        <label className="cursor-pointer inline-flex items-center gap-2 text-xs font-semibold text-amber-300">
+                      <div className="rounded-2xl border border-dashed border-white/15 p-4 space-y-3 text-center">
+                        <label className="cursor-pointer inline-flex items-center gap-2 text-xs font-semibold text-amber-300 hover:text-amber-200">
                           <Music className="w-4 h-4" />
-                          <span>{data.songUrl ? 'Custom audio uploaded ✓' : 'Or upload MP3 / WAV / AAC (up to 2MB)'}</span>
+                          <span>{data.songUrl ? 'Replace Custom Song (MP3 / WAV / AAC)' : 'Upload MP3 / WAV / AAC (up to 2MB)'}</span>
                           <input type="file" accept="audio/*" onChange={handleSongUpload} className="hidden" />
                         </label>
+
+                        <div className="max-w-md mx-auto">
+                          <input
+                            type="url"
+                            placeholder="Or paste direct MP3 / audio link (https://... works on all devices)"
+                            value={data.songUrl.startsWith('http') ? data.songUrl : ''}
+                            onChange={(e) => update('songUrl', e.target.value.trim())}
+                            className="w-full rounded-xl bg-slate-950/70 border border-white/10 px-3.5 py-2 text-xs text-white placeholder:text-slate-500"
+                          />
+                        </div>
+
+                        {data.songUrl && (
+                          <div className="max-w-md mx-auto space-y-2 pt-1">
+                            <audio src={data.songUrl} controls className="w-full h-9" />
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-emerald-300">
+                                {data.songUrl.startsWith('http')
+                                  ? '✓ Audio URL included in share link'
+                                  : '✓ Saved in this browser (paste https:// MP3 URL for other devices)'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => update('songUrl', '')}
+                                className="text-rose-300 underline shrink-0"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

@@ -15,6 +15,68 @@ const SURPRISES_KEY = 'wishprise_surprises_v1'
 const THANKYOU_KEY = 'wishprise_thankyous_v1'
 const REVIEWS_KEY = 'wishprise_reviews_v1'
 const SHORT_URL_CACHE_KEY = 'wishprise_short_urls_v1'
+const MEDIA_DB_NAME = 'wishprise_media_db'
+const MEDIA_STORE = 'media'
+
+interface StoredMedia {
+  cardPhotoBase64?: string
+  songUrl?: string
+  voiceMessageUrl?: string
+}
+
+function openMediaDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'))
+    const req = indexedDB.open(MEDIA_DB_NAME, 1)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(MEDIA_STORE)) {
+        db.createObjectStore(MEDIA_STORE)
+      }
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error || new Error('IndexedDB error'))
+  })
+}
+
+export async function saveMediaLocal(id: string, media: StoredMedia): Promise<void> {
+  try {
+    const db = await openMediaDb()
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(MEDIA_STORE, 'readwrite')
+      tx.objectStore(MEDIA_STORE).put(media, id)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+  } catch {
+    // Ignore IndexedDB unavailability (e.g. restricted private contexts)
+  }
+}
+
+export async function getMediaLocal(id: string): Promise<StoredMedia | null> {
+  try {
+    const db = await openMediaDb()
+    return await new Promise<StoredMedia | null>((resolve) => {
+      const tx = db.transaction(MEDIA_STORE, 'readonly')
+      const req = tx.objectStore(MEDIA_STORE).get(id)
+      req.onsuccess = () => resolve((req.result as StoredMedia) || null)
+      req.onerror = () => resolve(null)
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function hydrateSurpriseMedia(base: SurpriseData): Promise<SurpriseData> {
+  const media = await getMediaLocal(base.id)
+  if (!media) return base
+  return {
+    ...base,
+    cardPhotoBase64: media.cardPhotoBase64 || base.cardPhotoBase64,
+    songUrl: media.songUrl || base.songUrl,
+    voiceMessageUrl: media.voiceMessageUrl || base.voiceMessageUrl,
+  }
+}
 
 export const LIVE_PUBLIC_ORIGIN = 'https://13m0rtalxta.github.io/wishprise-studio/'
 
@@ -54,13 +116,28 @@ export function createId(prefix = 'w'): string {
 }
 
 export function saveSurpriseLocal(data: SurpriseData): void {
+  void saveMediaLocal(data.id, {
+    cardPhotoBase64: data.cardPhotoBase64 || '',
+    songUrl: data.songUrl || '',
+    voiceMessageUrl: data.voiceMessageUrl || '',
+  })
+  const compactMeta: SurpriseData = {
+    ...data,
+    cardPhotoBase64: data.cardPhotoBase64.length <= 24000 ? data.cardPhotoBase64 : '',
+    songUrl: /^https?:\/\//i.test(data.songUrl) ? data.songUrl : '',
+    voiceMessageUrl: /^https?:\/\//i.test(data.voiceMessageUrl) ? data.voiceMessageUrl : '',
+  }
   try {
     const raw = localStorage.getItem(SURPRISES_KEY)
     const map: Record<string, SurpriseData> = raw ? JSON.parse(raw) : {}
-    map[data.id] = data
+    map[data.id] = compactMeta
     localStorage.setItem(SURPRISES_KEY, JSON.stringify(map))
   } catch {
-    // Ignore storage quota issues for large blobs; encoded URL still carries core data
+    try {
+      localStorage.setItem(SURPRISES_KEY, JSON.stringify({ [data.id]: compactMeta }))
+    } catch {
+      // IndexedDB & URL params still retain data
+    }
   }
 }
 
@@ -76,16 +153,93 @@ export function getSurpriseLocal(id: string): SurpriseData | null {
   }
 }
 
+function isHttpUrl(val: string): boolean {
+  return /^https?:\/\/\S+$/i.test(val)
+}
+
+export function encodePhotoForUrl(photo: string): string {
+  if (!photo) return ''
+  if (isHttpUrl(photo) && photo.length <= 420) {
+    return `u.${photo}`
+  }
+  const m = photo.match(/^data:image\/(webp|jpeg|png);base64,(.+)$/i)
+  if (!m) return ''
+  const fmt = m[1].toLowerCase() === 'webp' ? 'w' : m[1].toLowerCase() === 'png' ? 'p' : 'j'
+  const urlSafe = m[2].replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const token = `${fmt}.${urlSafe}`
+  return token.length <= 3150 ? token : ''
+}
+
+export function decodePhotoFromUrl(token: string | null | undefined): string {
+  if (!token) return ''
+  if (token.startsWith('u.')) return token.slice(2)
+  const dot = token.indexOf('.')
+  if (dot <= 0) return ''
+  const fmtKey = token.slice(0, dot)
+  const mime = fmtKey === 'w' ? 'webp' : fmtKey === 'p' ? 'png' : 'jpeg'
+  let b64 = token.slice(dot + 1).replace(/-/g, '+').replace(/_/g, '/')
+  while (b64.length % 4 !== 0) b64 += '='
+  return `data:image/${mime};base64,${b64}`
+}
+
+/**
+ * Re-compresses an image DataURL progressively so its URL-safe token fits within maxChars
+ * (safe inside is.gd 3,500+ URL limits) and travels permanently inside short share links.
+ */
+export function fitImageDataUrlForUrl(dataUrl: string, maxChars = 2750): Promise<string> {
+  if (!dataUrl || isHttpUrl(dataUrl)) return Promise.resolve(dataUrl)
+  if (encodePhotoForUrl(dataUrl) && encodePhotoForUrl(dataUrl).length <= maxChars) {
+    return Promise.resolve(dataUrl)
+  }
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      const steps: [number, number][] = [
+        [240, 0.62],
+        [200, 0.52],
+        [170, 0.44],
+        [140, 0.38],
+        [115, 0.32],
+        [96, 0.28],
+      ]
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return resolve(dataUrl)
+      let best = ''
+      for (const [maxDim, quality] of steps) {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height))
+        canvas.width = Math.max(1, Math.round(img.width * scale))
+        canvas.height = Math.max(1, Math.round(img.height * scale))
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+        const webp = canvas.toDataURL('image/webp', quality)
+        const candidate = webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', quality)
+        best = candidate
+        const token = encodePhotoForUrl(candidate)
+        if (token && token.length <= maxChars) {
+          return resolve(candidate)
+        }
+      }
+      resolve(best)
+    }
+    img.onerror = () => resolve(dataUrl)
+    img.src = dataUrl
+  })
+}
+
 /**
  * Encodes a SurpriseData object using a compact indexed tuple (v2) compressed via LZString,
- * reducing share link lengths by ~60% while staying <= ~1500 chars across WhatsApp and QR codes.
+ * reducing metadata size by ~60% while retaining portable HTTP audio links cleanly.
  */
 export function encodeSurpriseForUrl(data: SurpriseData): string {
   const isDefaultWheel =
     data.wheelOptions.length === DEFAULT_WHEEL_OPTIONS.length &&
     data.wheelOptions.every((opt, idx) => opt === DEFAULT_WHEEL_OPTIONS[idx])
 
-  const buildTuple = (photo: string) => [
+  const portableSong = isHttpUrl(data.songUrl) && data.songUrl.length <= 420 ? data.songUrl : ''
+  const portableVoice = isHttpUrl(data.voiceMessageUrl) && data.voiceMessageUrl.length <= 420 ? data.voiceMessageUrl : ''
+
+  const tuple = [
     2,
     data.id,
     data.senderName,
@@ -105,23 +259,20 @@ export function encodeSurpriseForUrl(data: SurpriseData): string {
     data.personalNote,
     data.finalMessage === DEMO_SURPRISE.finalMessage ? '' : data.finalMessage,
     isDefaultWheel ? 0 : data.wheelOptions,
-    photo,
+    '',
+    portableSong,
+    portableVoice,
   ]
 
-  if (data.cardPhotoBase64 && data.cardPhotoBase64.startsWith('data:image/')) {
-    const encodedWithPhoto = LZString.compressToEncodedURIComponent(JSON.stringify(buildTuple(data.cardPhotoBase64)))
-    if (encodedWithPhoto.length <= 1500) {
-      return encodedWithPhoto
-    }
-  }
-  return LZString.compressToEncodedURIComponent(JSON.stringify(buildTuple('')))
+  return LZString.compressToEncodedURIComponent(JSON.stringify(tuple))
 }
 
-export function decodeSurpriseFromUrl(encoded: string): SurpriseData | null {
+export function decodeSurpriseFromUrl(encoded: string, photoToken?: string | null): SurpriseData | null {
   try {
     const json = LZString.decompressFromEncodedURIComponent(encoded)
     if (!json) return null
     const parsed: unknown = JSON.parse(json)
+    const externalPhoto = decodePhotoFromUrl(photoToken)
     if (Array.isArray(parsed) && parsed[0] === 2) {
       const [
         ,
@@ -144,6 +295,8 @@ export function decodeSurpriseFromUrl(encoded: string): SurpriseData | null {
         finalMessage,
         wheelVal,
         photo,
+        songUrl,
+        voiceUrl,
       ] = parsed
       if (!receiverName) return null
       return {
@@ -166,14 +319,17 @@ export function decodeSurpriseFromUrl(encoded: string): SurpriseData | null {
         personalNote: String(personalNote || ''),
         finalMessage: String(finalMessage || DEMO_SURPRISE.finalMessage),
         wheelOptions: Array.isArray(wheelVal) && wheelVal.length >= 2 ? wheelVal.map(String) : DEFAULT_WHEEL_OPTIONS,
-        cardPhotoBase64: typeof photo === 'string' ? photo : '',
-        voiceMessageUrl: '',
-        songUrl: '',
+        cardPhotoBase64: externalPhoto || (typeof photo === 'string' ? photo : ''),
+        voiceMessageUrl: typeof voiceUrl === 'string' ? voiceUrl : '',
+        songUrl: typeof songUrl === 'string' ? songUrl : '',
       }
     }
     const legacy = parsed as SurpriseData
     if (!legacy || !legacy.receiverName) return null
-    return legacy
+    return {
+      ...legacy,
+      cardPhotoBase64: externalPhoto || legacy.cardPhotoBase64 || '',
+    }
   } catch {
     return null
   }
@@ -182,16 +338,37 @@ export function decodeSurpriseFromUrl(encoded: string): SurpriseData | null {
 export function resolveSurprise(id: string, searchParams: URLSearchParams): SurpriseData | null {
   const local = getSurpriseLocal(id)
   const encoded = searchParams.get('d')
-  if (local) return local
-  if (encoded) return decodeSurpriseFromUrl(encoded)
+  const photoToken = searchParams.get('p')
+  const photoFromUrl = decodePhotoFromUrl(photoToken)
+  if (local) {
+    return {
+      ...local,
+      cardPhotoBase64: local.cardPhotoBase64 || photoFromUrl,
+    }
+  }
+  if (encoded) return decodeSurpriseFromUrl(encoded, photoToken)
+  if (photoFromUrl) {
+    return { ...DEMO_SURPRISE, id, cardPhotoBase64: photoFromUrl }
+  }
   if (id === 'demo' || id === 'demo-123') return DEMO_SURPRISE
   return null
 }
 
-export function buildShareLink(data: SurpriseData, customBase?: string): string {
+export function buildShareQuery(data: SurpriseData): string {
   const encoded = encodeSurpriseForUrl(data)
+  const photoToken = encodePhotoForUrl(data.cardPhotoBase64)
+  const params = new URLSearchParams()
+  params.set('d', encoded)
+  if (photoToken && (`d=${encoded}&p=${photoToken}`).length <= 3380) {
+    params.set('p', photoToken)
+  }
+  return params.toString()
+}
+
+export function buildShareLink(data: SurpriseData, customBase?: string): string {
+  const query = buildShareQuery(data)
   const origin = customBase ?? (typeof window !== 'undefined' ? window.location.origin + window.location.pathname : '')
-  return `${origin}#/view/${data.id}?d=${encoded}`
+  return `${origin}#/view/${data.id}?${query}`
 }
 
 export function isLocalhostOrigin(url: string): boolean {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Move } from 'lucide-react'
 import { CARD_THEME_META } from '../constants/cake'
 import { CardStyleId } from '../types/surprise'
@@ -65,6 +65,10 @@ export function HallmarkCard({
   const draggingRef = useRef(false)
   const dragStartRef = useRef({ x: 0, y: 0, posX: 50, posY: 50 })
   const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [photoUrlOrBase64])
 
   const beginDrag = (clientX: number, clientY: number) => {
     if (!isEditable) return

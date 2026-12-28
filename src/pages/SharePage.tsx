@@ -20,6 +20,8 @@ import {
 import {
   LIVE_PUBLIC_ORIGIN,
   buildShareLink,
+  fitImageDataUrlForUrl,
+  hydrateSurpriseMedia,
   isLocalhostOrigin,
   resolveSurprise,
   shortenShareUrl,
@@ -48,18 +50,57 @@ export function SharePage() {
   const [showLivePreview, setShowLivePreview] = useState(false)
 
   const resolved = resolveSurprise(id, searchParams)
+  const [hydrated, setHydrated] = useState(resolved)
+  const [portablePhoto, setPortablePhoto] = useState(resolved?.cardPhotoBase64 || '')
+
+  useEffect(() => {
+    setHydrated(resolved)
+    if (!resolved) {
+      setPortablePhoto('')
+      return
+    }
+    let cancelled = false
+    hydrateSurpriseMedia(resolved).then(async (full) => {
+      if (cancelled) return
+      setHydrated(full)
+      if (full.cardPhotoBase64) {
+        const fitted = await fitImageDataUrlForUrl(full.cardPhotoBase64, 2750)
+        if (!cancelled) setPortablePhoto(fitted)
+      } else {
+        setPortablePhoto('')
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, searchParams.toString()])
+
   const isFallback = !resolved
-  const surprise = resolved || { ...DEMO_SURPRISE, id }
+  const surprise = hydrated || resolved || { ...DEMO_SURPRISE, id }
   const recipient = surprise.receiverName || 'Someone Special'
 
   const baseShortUrl = `${window.location.origin}${window.location.pathname}#/view/${id}`
-  const compactShareUrl = resolved ? buildShareLink(resolved) : baseShortUrl
+  const sharePayload = hydrated
+    ? { ...hydrated, cardPhotoBase64: portablePhoto || hydrated.cardPhotoBase64 }
+    : resolved
+  const compactShareUrl = sharePayload ? buildShareLink(sharePayload) : baseShortUrl
   const onLocalhost = isLocalhostOrigin(compactShareUrl)
   const shortenTarget = onLocalhost
-    ? resolved
-      ? buildShareLink(resolved, LIVE_PUBLIC_ORIGIN)
+    ? sharePayload
+      ? buildShareLink(sharePayload, LIVE_PUBLIC_ORIGIN)
       : `${LIVE_PUBLIC_ORIGIN}#/view/${id}`
     : compactShareUrl
+
+  const openQuery = (() => {
+    const p = new URLSearchParams()
+    const dVal = searchParams.get('d')
+    const pVal = searchParams.get('p')
+    if (dVal) p.set('d', dVal)
+    if (pVal) p.set('p', pVal)
+    const str = p.toString()
+    return str ? `?${str}` : ''
+  })()
 
   const [shortUrl, setShortUrl] = useState<string | null>(null)
   const [shortening, setShortening] = useState<boolean>(true)
@@ -254,7 +295,7 @@ export function SharePage() {
                   <Share2 className="w-3.5 h-3.5" /> Send on WhatsApp →
                 </a>
                 <Link
-                  to={`/view/${id}${searchParams.get('d') ? `?d=${searchParams.get('d')}` : ''}`}
+                  to={`/view/${id}${openQuery}`}
                   className="py-2.5 px-4 rounded-xl bg-white/10 text-white font-semibold text-xs flex items-center gap-1.5"
                 >
                   <ExternalLink className="w-3.5 h-3.5" /> Open
