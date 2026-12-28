@@ -122,12 +122,12 @@ export const CARD_THEME_META: Record<
 }
 
 export const DEFAULT_WHEEL_OPTIONS = [
+  'A big warm hug 🫂',
+  'Dinner is on me 🍕',
+  'Movie night 🎬',
+  'Coffee date on me ☕',
+  'One wish of your choice ✨',
   'You are loved beyond measure ❤️',
-  'The world is better with you in it 🌍',
-  'Your smile lights up every room ✨',
-  'May this year be your best yet 🚀',
-  'You deserve all the happiness 🎁',
-  'Keep shining, beautiful soul 🌟',
 ]
 
 export const CARD_MESSAGE_PRESETS: Record<'short' | 'emotional' | 'funny' | 'blessing', string[]> = {

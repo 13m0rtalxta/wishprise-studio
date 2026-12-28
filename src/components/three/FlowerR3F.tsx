@@ -104,6 +104,34 @@ function FlowerModel({ type, color }: { type: Exclude<FlowerType, null>; color: 
   )
 }
 
+function FireflyParticles({ color }: { color: string }) {
+  const ptsRef = useRef<THREE.Points>(null)
+  const positions = useMemo(() => {
+    const arr = new Float32Array(45 * 3)
+    for (let i = 0; i < 45; i++) {
+      arr[i * 3] = (Math.random() - 0.5) * 3.4
+      arr[i * 3 + 1] = (Math.random() - 0.3) * 2.4
+      arr[i * 3 + 2] = (Math.random() - 0.5) * 2.2
+    }
+    return arr
+  }, [])
+
+  useFrame(({ clock }) => {
+    if (ptsRef.current) {
+      ptsRef.current.rotation.y = clock.elapsedTime * 0.12
+    }
+  })
+
+  return (
+    <points ref={ptsRef}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" count={45} array={positions} itemSize={3} />
+      </bufferGeometry>
+      <pointsMaterial size={0.06} color={color} transparent opacity={0.8} sizeAttenuation />
+    </points>
+  )
+}
+
 export function FlowerR3F({ type, color }: { type: FlowerType; color: string }) {
   if (!type) return null
   return (
@@ -112,6 +140,7 @@ export function FlowerR3F({ type, color }: { type: FlowerType; color: string }) 
         <ambientLight intensity={0.8} />
         <directionalLight position={[4, 6, 4]} intensity={1.5} />
         <pointLight position={[-3, 2, 2]} color={color} intensity={0.8} />
+        <FireflyParticles color={color === '#ffffff' ? '#fde047' : color} />
         <FlowerModel type={type} color={color} />
         <OrbitControls enableZoom={false} enablePan={false} />
       </Canvas>

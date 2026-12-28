@@ -12,6 +12,7 @@ interface Cake3DProps {
   candlesLit: boolean
   isCut: boolean
   showKnife?: boolean
+  showTable?: boolean
   onCut?: () => void
   receiverName?: string
   blowing?: boolean
@@ -84,6 +85,121 @@ function CandleMesh({
   )
 }
 
+function PartyTableEnvironment({ receiverName }: { receiverName?: string }) {
+  const bannerTex = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 160
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#090612'
+    ctx.fillRect(0, 0, 512, 160)
+    ctx.strokeStyle = '#fbbf24'
+    ctx.lineWidth = 6
+    ctx.strokeRect(10, 10, 492, 140)
+    ctx.strokeStyle = '#fde68a'
+    ctx.setLineDash([6, 8])
+    ctx.lineWidth = 3
+    ctx.strokeRect(20, 20, 472, 120)
+    ctx.setLineDash([])
+    ctx.fillStyle = '#fde68a'
+    ctx.font = 'italic bold 26px Georgia, serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('✦ Happy Birthday ✦', 256, 68)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 34px Inter, sans-serif'
+    ctx.fillText((receiverName || 'YOU!').toUpperCase().slice(0, 18), 256, 118)
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.needsUpdate = true
+    return tex
+  }, [receiverName])
+
+  return (
+    <group>
+      {/* Wooden Table Top */}
+      <mesh receiveShadow position={[0, -0.72, 0]}>
+        <boxGeometry args={[6.4, 0.16, 3.6]} />
+        <meshStandardMaterial color="#3b1d0e" roughness={0.6} metalness={0.1} />
+      </mesh>
+      {/* Table Legs */}
+      {[
+        [-2.7, -1.35, -1.4],
+        [2.7, -1.35, -1.4],
+        [-2.7, -1.35, 1.4],
+        [2.7, -1.35, 1.4],
+      ].map((p, i) => (
+        <mesh key={i} position={p as [number, number, number]}>
+          <cylinderGeometry args={[0.07, 0.06, 1.2, 10]} />
+          <meshStandardMaterial color="#271208" roughness={0.7} />
+        </mesh>
+      ))}
+
+      {/* Back Happy Birthday Banner */}
+      {bannerTex && (
+        <mesh position={[0, 1.85, -1.75]}>
+          <planeGeometry args={[2.8, 0.88]} />
+          <meshBasicMaterial map={bannerTex} />
+        </mesh>
+      )}
+
+      {/* Wrapped Gift Boxes on Right */}
+      <group position={[2.05, -0.38, 0.25]} rotation={[0, -0.35, 0]}>
+        <mesh castShadow>
+          <boxGeometry args={[0.62, 0.52, 0.62]} />
+          <meshStandardMaterial color="#db2777" roughness={0.35} />
+        </mesh>
+        <mesh position={[0, 0, 0]}>
+          <boxGeometry args={[0.65, 0.54, 0.12]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+        </mesh>
+        <mesh position={[0, 0, 0]}>
+          <boxGeometry args={[0.12, 0.54, 0.65]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+        </mesh>
+      </group>
+      <group position={[2.55, -0.52, 0.6]} rotation={[0, 0.2, 0]}>
+        <mesh castShadow>
+          <boxGeometry args={[0.42, 0.26, 0.42]} />
+          <meshStandardMaterial color="#15803d" roughness={0.4} />
+        </mesh>
+        <mesh>
+          <boxGeometry args={[0.44, 0.28, 0.08]} />
+          <meshStandardMaterial color="#fbbf24" />
+        </mesh>
+      </group>
+
+      {/* Party Drinks */}
+      <mesh position={[-1.55, -0.42, 0.45]}>
+        <cylinderGeometry args={[0.11, 0.08, 0.44, 16]} />
+        <meshPhysicalMaterial color="#fb923c" transparent opacity={0.85} roughness={0.2} />
+      </mesh>
+      <mesh position={[1.38, -0.42, 0.45]}>
+        <cylinderGeometry args={[0.11, 0.08, 0.44, 16]} />
+        <meshPhysicalMaterial color="#f43f5e" transparent opacity={0.85} roughness={0.2} />
+      </mesh>
+
+      {/* Table Balloons */}
+      {[
+        { pos: [-2.35, 1.55, -1.2], color: '#0ea5e9' },
+        { pos: [-2.05, 1.15, -0.9], color: '#ec4899' },
+        { pos: [2.05, 1.15, -0.9], color: '#7e22ce' },
+        { pos: [2.35, 1.58, -1.2], color: '#d97706' },
+      ].map((b, i) => (
+        <group key={i} position={b.pos as [number, number, number]}>
+          <mesh scale={[0.92, 1.15, 0.92]}>
+            <sphereGeometry args={[0.32, 18, 18]} />
+            <meshPhysicalMaterial color={b.color} roughness={0.2} clearcoat={0.8} />
+          </mesh>
+          <mesh position={[0, -1.05, 0]}>
+            <cylinderGeometry args={[0.006, 0.006, 1.7, 6]} />
+            <meshBasicMaterial color="#cbd5e1" transparent opacity={0.4} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  )
+}
+
 function CakeBody({
   flavor,
   style,
@@ -91,9 +207,11 @@ function CakeBody({
   candlesLit,
   isCut,
   showKnife,
+  showTable,
   onCut,
+  receiverName,
   blowing,
-}: Omit<Cake3DProps, 'receiverName'>) {
+}: Cake3DProps) {
   const groupRef = useRef<THREE.Group>(null)
   const sliceRef = useRef<THREE.Group>(null)
   const knifeRef = useRef<THREE.Group>(null)
@@ -308,6 +426,8 @@ function CakeBody({
         <CandleMesh key={idx} position={pos} lit={candlesLit} blowing={blowing} index={idx} />
       ))}
 
+      {showTable && <PartyTableEnvironment receiverName={receiverName} />}
+
       {/* Interactive Knife for cutting stage */}
       {showKnife && (
         <group
@@ -359,7 +479,9 @@ export function Cake3D(props: Cake3DProps) {
           candlesLit={props.candlesLit}
           isCut={props.isCut}
           showKnife={props.showKnife}
+          showTable={props.showTable}
           onCut={props.onCut}
+          receiverName={props.receiverName}
           blowing={props.blowing}
         />
         <OrbitControls enableZoom={false} enablePan={false} minPolarAngle={Math.PI / 4} maxPolarAngle={Math.PI / 2.1} />
