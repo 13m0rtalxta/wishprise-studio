@@ -13,6 +13,10 @@ import {
   X,
   Trash2,
   Zap,
+  CloudUpload,
+  CheckCircle2,
+  Loader2,
+  KeyRound,
 } from 'lucide-react'
 import {
   CAKE_FLAVOR_META,
@@ -36,6 +40,7 @@ import {
   fitImageDataUrlForUrl,
   saveSurpriseLocal,
 } from '../utils/storageService'
+import { getSavedGithubToken, saveGithubToken, uploadMediaToGitHubRepo } from '../utils/githubUpload'
 
 const BUILTIN_TRACKS: { id: BuiltinMusicId; label: string; desc: string }[] = [
   { id: 'happy_birthday', label: '🎂 Classic Happy Birthday', desc: 'Warm synth chimes melody' },
@@ -84,6 +89,14 @@ export function CreatePage() {
   const recorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
+
+  const [songRepoStatus, setSongRepoStatus] = useState<'idle' | 'uploading' | 'uploaded' | 'needs-token' | 'error'>('idle')
+  const [voiceRepoStatus, setVoiceRepoStatus] = useState<'idle' | 'uploading' | 'uploaded' | 'needs-token' | 'error'>('idle')
+  const [repoUploadError, setRepoUploadError] = useState('')
+  const [ghTokenInput, setGhTokenInput] = useState(() => getSavedGithubToken())
+  const [showTokenSetup, setShowTokenSetup] = useState(false)
+  const songFileRef = useRef<{ blob: Blob; name: string } | null>(null)
+  const voiceBlobRef = useRef<{ blob: Blob; name: string } | null>(null)
 
   const [data, setData] = useState<SurpriseData>(() => ({
     id: createId('w'),
@@ -153,17 +166,53 @@ export function CreatePage() {
     }
   }
 
+  const runRepoUpload = async (
+    kind: 'song' | 'voice',
+    blobOrDataUrl: Blob | string,
+    filename: string
+  ) => {
+    const setStatus = kind === 'song' ? setSongRepoStatus : setVoiceRepoStatus
+    setStatus('uploading')
+    setRepoUploadError('')
+    const res = await uploadMediaToGitHubRepo(blobOrDataUrl, filename)
+    if (res.url) {
+      update(kind === 'song' ? 'songUrl' : 'voiceMessageUrl', res.url)
+      setStatus('uploaded')
+    } else if (res.mode === 'needs-token') {
+      setStatus('needs-token')
+    } else {
+      setStatus('error')
+      if (res.error) setRepoUploadError(res.error)
+    }
+  }
+
   const handleSongUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (file.size > 2 * 1024 * 1024) {
-      setError('Audio file is too large. Please keep it under 2MB.')
+    if (file.size > 4 * 1024 * 1024) {
+      setError('Audio file is too large. Please keep it under 4MB.')
       return
     }
     const url = await blobToDataUrl(file)
+    songFileRef.current = { blob: file, name: file.name }
     update('songUrl', url)
     setError('')
+    await runRepoUpload('song', file, file.name)
+  }
+
+  const handleSaveGithubTokenAndSync = async () => {
+    saveGithubToken(ghTokenInput)
+    if (songFileRef.current && songRepoStatus !== 'uploaded') {
+      await runRepoUpload('song', songFileRef.current.blob, songFileRef.current.name)
+    } else if (data.songUrl.startsWith('data:')) {
+      await runRepoUpload('song', data.songUrl, 'custom-song.mp3')
+    }
+    if (voiceBlobRef.current && voiceRepoStatus !== 'uploaded') {
+      await runRepoUpload('voice', voiceBlobRef.current.blob, voiceBlobRef.current.name)
+    } else if (data.voiceMessageUrl.startsWith('data:')) {
+      await runRepoUpload('voice', data.voiceMessageUrl, 'voice-note.webm')
+    }
   }
 
   const startRecording = async () => {
@@ -177,12 +226,14 @@ export function CreatePage() {
       mr.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop())
         const blob = new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' })
-        if (blob.size > 2 * 1024 * 1024) {
-          setError('Voice note exceeded 2MB. Try a shorter recording.')
+        if (blob.size > 4 * 1024 * 1024) {
+          setError('Voice note exceeded 4MB. Try a shorter recording.')
           return
         }
         const url = await blobToDataUrl(blob)
+        voiceBlobRef.current = { blob, name: 'voice-note.webm' }
         update('voiceMessageUrl', url)
+        await runRepoUpload('voice', blob, 'voice-note.webm')
       }
       recorderRef.current = mr
       mr.start()
@@ -701,10 +752,29 @@ export function CreatePage() {
                   {audioTab === 'voice' ? (
                     <div className="max-w-md mx-auto rounded-3xl bg-slate-950/60 border border-white/10 p-6 text-center space-y-5">
                       {data.voiceMessageUrl ? (
-                        <div className="space-y-4">
+                        <div className="space-y-3">
                           <p className="text-sm font-semibold text-emerald-300">✨ Voice note recorded!</p>
                           <audio src={data.voiceMessageUrl} controls className="w-full" />
-                          <button type="button" onClick={() => update('voiceMessageUrl', '')} className="text-xs text-rose-300 underline">
+                          <div className="text-[11px] flex items-center justify-center gap-1.5">
+                            {voiceRepoStatus === 'uploading' && (
+                              <span className="text-amber-300 inline-flex items-center gap-1">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading voice to GitHub repo...
+                              </span>
+                            )}
+                            {(voiceRepoStatus === 'uploaded' || data.voiceMessageUrl.startsWith('http')) && (
+                              <span className="text-emerald-300 inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Uploaded to GitHub repo ✓
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              update('voiceMessageUrl', '')
+                              setVoiceRepoStatus('idle')
+                            }}
+                            className="text-xs text-rose-300 underline"
+                          >
                             Remove voice message
                           </button>
                         </div>
@@ -749,17 +819,24 @@ export function CreatePage() {
                       </div>
                       <div className="rounded-2xl border border-dashed border-white/15 p-4 space-y-3 text-center">
                         <label className="cursor-pointer inline-flex items-center gap-2 text-xs font-semibold text-amber-300 hover:text-amber-200">
-                          <Music className="w-4 h-4" />
-                          <span>{data.songUrl ? 'Replace Custom Song (MP3 / WAV / AAC)' : 'Upload MP3 / WAV / AAC (up to 2MB)'}</span>
+                          <CloudUpload className="w-4 h-4" />
+                          <span>
+                            {data.songUrl
+                              ? 'Replace Custom Song (auto-uploads to GitHub repo)'
+                              : 'Upload MP3 / WAV / AAC (auto-uploads to GitHub repo)'}
+                          </span>
                           <input type="file" accept="audio/*" onChange={handleSongUpload} className="hidden" />
                         </label>
 
                         <div className="max-w-md mx-auto">
                           <input
                             type="url"
-                            placeholder="Or paste direct MP3 / audio link (https://... works on all devices)"
+                            placeholder="Or paste direct MP3 / audio link (https://...)"
                             value={data.songUrl.startsWith('http') ? data.songUrl : ''}
-                            onChange={(e) => update('songUrl', e.target.value.trim())}
+                            onChange={(e) => {
+                              update('songUrl', e.target.value.trim())
+                              setSongRepoStatus('idle')
+                            }}
                             className="w-full rounded-xl bg-slate-950/70 border border-white/10 px-3.5 py-2 text-xs text-white placeholder:text-slate-500"
                           />
                         </div>
@@ -768,20 +845,76 @@ export function CreatePage() {
                           <div className="max-w-md mx-auto space-y-2 pt-1">
                             <audio src={data.songUrl} controls className="w-full h-9" />
                             <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="text-emerald-300">
-                                {data.songUrl.startsWith('http')
-                                  ? '✓ Audio URL included in share link'
-                                  : '✓ Saved in this browser (paste https:// MP3 URL for other devices)'}
-                              </span>
+                              {songRepoStatus === 'uploading' ? (
+                                <span className="text-amber-300 inline-flex items-center gap-1.5">
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading song to GitHub repo...
+                                </span>
+                              ) : songRepoStatus === 'uploaded' || data.songUrl.startsWith('http') ? (
+                                <span className="text-emerald-300 inline-flex items-center gap-1">
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Hosted in GitHub repo &amp; ready for all devices ✓
+                                </span>
+                              ) : songRepoStatus === 'needs-token' ? (
+                                <span className="text-amber-200 text-left">
+                                  Saved locally — connect GitHub token below to push to repo
+                                </span>
+                              ) : songRepoStatus === 'error' ? (
+                                <span className="text-rose-300 text-left">{repoUploadError || 'Repo upload failed; saved locally'}</span>
+                              ) : (
+                                <span className="text-emerald-300">✓ Song ready</span>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => update('songUrl', '')}
+                                onClick={() => {
+                                  update('songUrl', '')
+                                  setSongRepoStatus('idle')
+                                }}
                                 className="text-rose-300 underline shrink-0"
                               >
                                 Remove
                               </button>
                             </div>
                           </div>
+                        )}
+
+                        {(songRepoStatus === 'needs-token' || voiceRepoStatus === 'needs-token' || showTokenSetup) && (
+                          <div className="max-w-md mx-auto rounded-xl bg-slate-900/80 border border-amber-400/25 p-3 text-left space-y-2">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
+                              <KeyRound className="w-3.5 h-3.5" />
+                              <span>GitHub Repo Upload Token (stored only in your browser)</span>
+                            </div>
+                            <p className="text-[10px] text-slate-400">
+                              To upload audio files directly from <code className="text-slate-200">github.io</code> into{' '}
+                              <code className="text-slate-200">public/uploads/</code>, paste a fine-grained PAT with{' '}
+                              <strong className="text-slate-200">Contents: Read &amp; Write</strong> on{' '}
+                              <code className="text-slate-200">13m0rtalxta/wishprise-studio</code>.
+                            </p>
+                            <div className="flex gap-2">
+                              <input
+                                type="password"
+                                placeholder="github_pat_..."
+                                value={ghTokenInput}
+                                onChange={(e) => setGhTokenInput(e.target.value)}
+                                className="flex-1 rounded-lg bg-slate-950 border border-white/15 px-3 py-1.5 text-xs text-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleSaveGithubTokenAndSync}
+                                className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold shrink-0"
+                              >
+                                Save &amp; Upload
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {!showTokenSetup && songRepoStatus !== 'needs-token' && voiceRepoStatus !== 'needs-token' && (
+                          <button
+                            type="button"
+                            onClick={() => setShowTokenSetup(true)}
+                            className="text-[10px] text-slate-400 hover:text-amber-300 underline inline-flex items-center gap-1"
+                          >
+                            <Music className="w-3 h-3" /> Configure GitHub repo upload token
+                          </button>
                         )}
                       </div>
                     </div>
